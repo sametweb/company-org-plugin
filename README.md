@@ -70,14 +70,29 @@ Select **`delegator`** (`agy --agent delegator`) for fast daily work, or **`dire
 4. **Mandatory VP Sign-Off Pause**: Director presents an Executive Review Packet with links to PRD + Legal + UX + GTM and **stops before SWE writes any code** so there is zero wasted effort.
 5. **Wave 3 (Post-Approval)**: You reply *"Approved, build it."* `swe-manager` splits code into non-overlapping `swe-worker` tracks, runs `qa-critic` (tests + security/privacy/telemetry audit), and delivers `05-eng-delivery.md` + tested code.
 
-## Auto-Learning Institutional Memory with Easy Undo
+## Two-Tier Institutional Memory & `/teach` Department Knowledge
 
-Persistent memory lives outside the read-only plugin folder at `~/.gemini/config/company-org-memory/` so it survives plugin updates and applies across every project:
+Memory and authoritative docs are split into **two isolated tiers** so product/enterprise rules never leak across unrelated repositories:
 
-- **Automatic Capture**: Say *"Never push to GitHub without my consent"* or *"Never claim guaranteed weight loss in marketing copy"*. Lifecycle hooks (`PreInvocation` + `Stop`) trigger `memory-steward`, persisting the rule to the scoped department(s) and replying in one line:
-  > `Learned [LG-001] (legal, sales): Never claim guaranteed weight loss — say "undo LG-001" to revert.`
-- **Deterministic Hard Bans**: Strict rules registered with `--ban-pattern` are enforced mechanically by the `PreToolUse` hook (`hard-bans.json`), blocking violating commands or file writes before they happen.
-- **Instant Atomic Undo**: Say **`undo LG-001`** or **`undo last rule`** (or run `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs undo last`). Snapshots restore prior state and lift matching hard bans cleanly.
+| Tier | Location | Rule IDs | Best For |
+| :--- | :--- | :--- | :--- |
+| **Project-Local** (Team-shared via Git) | `<repo>/.agents/company-org-memory/`<br>`<repo>/.agents/knowledge/<dept>/` | `P-G-001`, `P-LG-001`, `P-UX-001`, ... | Product-specific legal docs, UX design systems, SWE RFCs, and team rules (overrides Global on conflict). |
+| **Global** (Cross-project) | `~/.gemini/config/company-org-memory/`<br>`~/.gemini/config/company-org-memory/knowledge/<dept>/` | `G-001`, `LG-001`, `UX-001`, ... | Personal/company-wide defaults across all repos (survives plugin updates). |
+
+### Teach Any Department From Company / Product Docs (`/teach`)
+Onboard Legal, UX, PM, Sales, or SWE onto PDFs, Markdown handbooks, or live Google Docs / Confluence / Notion URLs (via connected MCP plugins) without hitting Antigravity's 24 KB rule cap:
+```text
+/teach legal ./docs/privacy-handbook.pdf
+/teach ux https://docs.google.com/document/d/...
+/teach swe ./docs/architecture-standards.md --global
+```
+`/teach` automatically updates a concise `<dept>/INDEX.md` (with file or live-URL pointers), distills enforceable red lines into memory, and registers optional mechanical hard bans.
+
+### Automatic Learning & Instant Undo
+- **Auto-Capture**: Say *"Never push to GitHub without my consent"* or *"In this repo, never store meal photos over 24h"*. Lifecycle hooks (`PreInvocation` + `Stop`) trigger `memory-steward`, persisting the rule and replying in one line:
+  > `Learned [P-LG-001] (project | legal, swe): Never store meal photos over 24h — say "undo P-LG-001" to revert.`
+- **Deterministic Hard Bans**: Strict rules with `--ban-pattern` are enforced across **both** project and global tiers by `PreToolUse` (`hard-bans.json`).
+- **Instant Atomic Undo**: Say **`undo P-LG-001`**, **`undo LG-001`**, or **`undo last rule`**. `P-*` IDs automatically revert from project memory; non-prefixed IDs revert from global memory; `last` reverts whichever tier changed most recently.
 
 ## Included Components
 
@@ -86,6 +101,6 @@ Persistent memory lives outside the read-only plugin folder at `~/.gemini/config
 | **Primary Agents (`mainAgent: true`)** | 2 | `delegator` (`flash`), `director` (`pro`) |
 | **Department Managers** | 5 | `pm-manager`, `legal-manager`, `ux-manager`, `sales-manager`, `swe-manager` (`pro`) |
 | **Workers & QA** | 4 | `research-worker`, `content-worker`, `swe-worker` (`flash`), `qa-critic` (`pro`) |
-| **Skills** | 4 | `triage-routing`, `feature-pipeline`, `memory-steward`, `approval-rubric` |
+| **Skills** | 5 | `triage-routing`, `feature-pipeline`, `memory-steward`, `teach`, `approval-rubric` |
 | **Always-On Rules** | 1 | `rules/AGENTS.md` |
 | **Lifecycle Hooks** | 4 | `SessionStart`, `PreInvocation`, `PreToolUse`, `Stop` (`hooks.json`) |

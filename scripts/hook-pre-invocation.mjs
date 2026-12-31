@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * PreInvocation Hook
- * - Gated strictly on invocationNum === 0 (once per user message) to avoid per-tool spam.
- * - Detects VP directives/corrections ("never", "don't", "always", "from now on", "undo")
- *   and reminds the agent to automatically persist or revert via memory-steward.
+ * PreInvocation Hook (v1.1.0)
+ * - Gated strictly on invocationNum === 0 (once per user message).
+ * - Detects VP directives/corrections and undo commands (including P-* project rule IDs).
+ * - Tracks mtimes of BOTH global and project-local store.json files for Stop hook verification.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { getMemoryDir } from './memory.mjs';
+import { getMemoryDir, getProjectMemoryDir } from './memory.mjs';
 
-const UNDO_RE = /\b(undo|revert|forget|remove)\s+(the\s+)?(last\s+rule|last\s+policy|rule\s+[a-z]{1,4}-\d+|[a-z]{1,4}-\d+)\b/i;
+const UNDO_RE = /\b(undo|revert|forget|remove)\s+(the\s+)?(last\s+rule|last\s+policy|rule\s+(?:p-)?[a-z]{1,4}-\d+|(?:p-)?[a-z]{1,4}-\d+)\b/i;
 
 const DIRECTIVE_PATTERNS = [
   /\b(never|don'?t\s+ever|do\s+not\s+ever|stop\s+doing|stop\s+using)\b/i,
@@ -39,11 +39,18 @@ process.stdin.on('end', () => {
       return;
     }
 
-    const memDir = getMemoryDir();
+    const workspaceCwd = event.cwd || (Array.isArray(event.workspacePaths) ? event.workspacePaths[0] : process.cwd());
+    const globalMemDir = getMemoryDir();
+    const projectMemDir = getProjectMemoryDir(workspaceCwd);
     const pluginRoot = process.env.PLUGIN_ROOT || process.cwd();
     const cliPath = path.join(pluginRoot, 'scripts', 'memory.mjs');
 
-    // Track directive flag in scratch state so Stop hook can verify capture
+    const getMtime = (dir) => {
+      if (!dir) return 0;
+      const fp = path.join(dir, 'store.json');
+      return fs.existsSync(fp) ? fs.statSync(fp).mtimeMs : 0;
+    };
+
     const markPendingDirective = (flag) => {
       if (!event.artifactDirectoryPath || !event.conversationId) return;
       try {
@@ -57,13 +64,13 @@ process.stdin.on('end', () => {
         state[event.conversationId] = {
           pendingDirective: flag,
           detectedAt: new Date().toISOString(),
-          memoryMtimeBefore: fs.existsSync(path.join(memDir, 'store.json'))
-            ? fs.statSync(path.join(memDir, 'store.json')).mtimeMs
-            : 0,
+          workspaceCwd,
+          globalMtimeBefore: getMtime(globalMemDir),
+          projectMtimeBefore: getMtime(projectMemDir),
         };
         fs.writeFileSync(stateFile, JSON.stringify(state, null, 2), 'utf8');
       } catch {
-        // Ignore scratch state errors
+        // Ignore scratch errors
       }
     };
 
@@ -74,7 +81,7 @@ process.stdin.on('end', () => {
           injectSteps: [
             {
               systemMessage: {
-                systemMessage: `[Company Org Auto-Undo] The VP asked to revert a learned rule. Run \`node "${cliPath}" undo <RULE_ID|last>\` immediately and confirm the reverted rule to the VP.`,
+                systemMessage: `[Company Org Auto-Undo] The VP asked to revert a learned rule. Run \`node "${cliPath}" undo <RULE_ID|last> --cwd "${workspaceCwd}"\` immediately and confirm the reverted rule to the VP.`,
               },
             },
           ],
@@ -94,7 +101,8 @@ process.stdin.on('end', () => {
                 systemMessage: [
                   '[Company Org Auto-Learning Trigger]',
                   'A durable VP preference, constraint, or correction was detected in the latest message.',
-                  `If this is a durable policy (not a one-off instruction), automatically persist it now using the \`memory-steward\` skill via \`node "${cliPath}" add --dept <global|director|pm|legal|ux|sales|swe> --rule "..." [--also ...] [--ban-pattern "..."]\`.`,
+                  `If this is a durable policy (not a one-off instruction), automatically persist it now using the \`memory-steward\` skill via \`node "${cliPath}" add --scope <global|project> --cwd "${workspaceCwd}" --dept <global|director|pm|legal|ux|sales|swe> --rule "..." [--also ...] [--ban-pattern "..."]\`.`,
+                  'Use `--scope project` for product/repo-specific rules and `--scope global` for cross-project personal/company defaults.',
                   'Include a 1-line confirmation with the assigned Rule ID and undo hint (`say "undo <ID>" to revert`).',
                 ].join(' '),
               },

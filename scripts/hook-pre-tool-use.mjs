@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 /**
- * PreToolUse Hook
- * - Enforces machine-readable hard bans stored in <MEMORY_DIR>/hard-bans.json.
- * - Never blocks edits to the memory directory itself (so rules can always be managed/undone).
+ * PreToolUse Hook (v1.1.0)
+ * - Enforces machine-readable hard bans from BOTH Project-Local and Global hard-bans.json.
+ * - Never blocks memory CLI or edits inside global/project memory directories.
  */
 
-import fs from 'node:fs';
 import path from 'node:path';
-import { getMemoryDir } from './memory.mjs';
+import { getAllHardBans, getMemoryDir, getProjectMemoryDir } from './memory.mjs';
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -17,15 +16,9 @@ process.stdin.on('data', (chunk) => {
 process.stdin.on('end', () => {
   try {
     const event = raw ? JSON.parse(raw) : {};
-    const memDir = getMemoryDir();
-    const bansFile = path.join(memDir, 'hard-bans.json');
+    const workspaceCwd = event.cwd || (Array.isArray(event.workspacePaths) ? event.workspacePaths[0] : process.cwd());
+    const bans = getAllHardBans(workspaceCwd);
 
-    if (!fs.existsSync(bansFile)) {
-      console.log(JSON.stringify({ decision: 'allow' }));
-      return;
-    }
-
-    const { bans } = JSON.parse(fs.readFileSync(bansFile, 'utf8'));
     if (!Array.isArray(bans) || bans.length === 0) {
       console.log(JSON.stringify({ decision: 'allow' }));
       return;
@@ -39,13 +32,25 @@ process.stdin.on('end', () => {
       args.Content || args.Replacement || args.CodeContent || args.ReplacementContent || args.content || ''
     );
 
-    // Never block memory management CLI or edits inside the memory directory
-    if (
-      cmdLine.includes('scripts/memory.mjs') ||
-      (targetFile && path.resolve(targetFile).startsWith(path.resolve(memDir)))
-    ) {
+    const globalMemDir = path.resolve(getMemoryDir());
+    const projectMemDir = getProjectMemoryDir(workspaceCwd)
+      ? path.resolve(getProjectMemoryDir(workspaceCwd))
+      : null;
+
+    // Never block memory management CLI or edits inside global/project memory directories
+    if (cmdLine.includes('scripts/memory.mjs')) {
       console.log(JSON.stringify({ decision: 'allow' }));
       return;
+    }
+    if (targetFile) {
+      const resolvedTarget = path.resolve(targetFile);
+      if (
+        resolvedTarget.startsWith(globalMemDir) ||
+        (projectMemDir && resolvedTarget.startsWith(projectMemDir))
+      ) {
+        console.log(JSON.stringify({ decision: 'allow' }));
+        return;
+      }
     }
 
     for (const ban of bans) {

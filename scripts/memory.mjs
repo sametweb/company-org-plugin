@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 /**
- * Company Org Institutional Memory Engine
+ * Company Org Institutional Memory & Department Knowledge Engine (v1.1.0)
  *
- * Single source of truth: <MEMORY_DIR>/store.json
- * Auto-rendered Markdown: global-policies.md, director.md, pm.md, legal.md,
- *                         ux.md, sales.md, swe.md, decisions-log.md
- * Deterministic bans:     hard-bans.json (read by hook-pre-tool-use.mjs)
- * Atomic undo history:    history/<seq>-<timestamp>.json
+ * Two-Tier Memory Architecture:
+ *   1. Global:  ~/.gemini/config/company-org-memory/ (or $COMPANY_ORG_MEMORY_DIR)
+ *               Rule IDs: G-001, DIR-001, PM-001, LG-001, UX-001, SL-001, SW-001
+ *   2. Project: <repo-root>/.agents/company-org-memory/ (team-shared via Git)
+ *               Rule IDs: P-G-001, P-DIR-001, P-PM-001, P-LG-001, P-UX-001, P-SL-001, P-SW-001
+ *
+ * Two-Tier Department Knowledge Discovery:
+ *   - Global:  <GLOBAL_MEMORY_DIR>/knowledge/<dept>/
+ *   - Project: <repo-root>/.agents/knowledge/<dept>/
  */
 
 import fs from 'node:fs';
@@ -52,6 +56,56 @@ export function getMemoryDir() {
   );
 }
 
+/**
+ * Walk upward from startDir looking for .git or .agents to identify project root.
+ * Falls back to resolved startDir if neither marker is found.
+ */
+export function findProjectRoot(startDir = process.cwd()) {
+  if (!startDir) return null;
+  let dir = path.resolve(startDir);
+  const home = path.resolve(os.homedir());
+  while (true) {
+    if (
+      fs.existsSync(path.join(dir, '.git')) ||
+      fs.existsSync(path.join(dir, '.agents', 'company-org-memory')) ||
+      fs.existsSync(path.join(dir, '.agents', 'knowledge'))
+    ) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir || dir === home) {
+      return path.resolve(startDir);
+    }
+    dir = parent;
+  }
+}
+
+export function getProjectMemoryDir(cwd = process.cwd()) {
+  const root = findProjectRoot(cwd);
+  if (!root) return null;
+  return path.join(root, '.agents', 'company-org-memory');
+}
+
+export function getKnowledgeDirs(cwd = process.cwd()) {
+  const globalKnowledge = path.join(getMemoryDir(), 'knowledge');
+  const root = findProjectRoot(cwd);
+  const projectKnowledge = root ? path.join(root, '.agents', 'knowledge') : null;
+  return { globalKnowledge, projectKnowledge, projectRoot: root };
+}
+
+function resolveScopeDir(scope = 'global', cwd = process.cwd()) {
+  const norm = (scope || 'global').toLowerCase();
+  if (norm === 'project' || norm === 'local' || norm === 'repo') {
+    const dir = getProjectMemoryDir(cwd);
+    if (!dir) throw new Error('Could not resolve project memory directory.');
+    return { scope: 'project', dir };
+  }
+  if (norm === 'global') {
+    return { scope: 'global', dir: getMemoryDir() };
+  }
+  throw new Error(`Invalid --scope "${scope}". Use "global" or "project".`);
+}
+
 function emptyStore() {
   return {
     version: 1,
@@ -74,6 +128,13 @@ export function ensureInitialized(memDir = getMemoryDir()) {
   return memDir;
 }
 
+export function loadStoreIfExists(memDir) {
+  if (!memDir) return null;
+  const storePath = path.join(memDir, 'store.json');
+  if (!fs.existsSync(storePath)) return null;
+  return JSON.parse(fs.readFileSync(storePath, 'utf8'));
+}
+
 export function loadStore(memDir = getMemoryDir()) {
   ensureInitialized(memDir);
   const storePath = path.join(memDir, 'store.json');
@@ -82,6 +143,7 @@ export function loadStore(memDir = getMemoryDir()) {
 
 function saveSnapshot(store, memDir, meta) {
   const histDir = path.join(memDir, 'history');
+  fs.mkdirSync(histDir, { recursive: true });
   const existing = fs.readdirSync(histDir).filter((f) => f.endsWith('.json')).sort();
   const seq = String(existing.length + 1).padStart(5, '0');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -113,7 +175,7 @@ export function renderAll(store, memDir = getMemoryDir()) {
       `# ${DEPT_TITLE[dept]}`,
       '',
       `> Auto-managed by Company Org Memory Engine (\`${memDir}\`).`,
-      '> To revert any rule, tell the Director `undo <RULE_ID>` or `undo last rule`.',
+      '> To revert any rule, tell the Director/Delegator `undo <RULE_ID>` or `undo last rule`.',
       '',
     ];
     if (rulesForDept.length === 0) {
@@ -132,7 +194,6 @@ export function renderAll(store, memDir = getMemoryDir()) {
     fs.writeFileSync(path.join(memDir, DEPT_FILE[dept]), lines.join('\n'), 'utf8');
   }
 
-  // Render hard-bans.json for deterministic PreToolUse enforcement
   const hardBans = activeRules
     .filter((r) => r.banPattern)
     .map((r) => ({
@@ -150,7 +211,6 @@ export function renderAll(store, memDir = getMemoryDir()) {
     'utf8'
   );
 
-  // Render decisions-log.md (most recent 200 entries)
   const logLines = [
     '# Company Org Decisions & Auto-Learning Audit Log',
     '',
@@ -166,7 +226,8 @@ export function renderAll(store, memDir = getMemoryDir()) {
   fs.writeFileSync(path.join(memDir, 'decisions-log.md'), logLines.join('\n'), 'utf8');
 }
 
-function addRule(opts, memDir = getMemoryDir()) {
+function addRule(opts) {
+  const { scope, dir: memDir } = resolveScopeDir(opts.scope || 'global', opts.cwd || process.cwd());
   const dept = (opts.dept || 'global').toLowerCase();
   if (!DEPARTMENTS.includes(dept)) {
     throw new Error(`Invalid department "${dept}". Must be one of: ${DEPARTMENTS.join(', ')}`);
@@ -194,11 +255,12 @@ function addRule(opts, memDir = getMemoryDir()) {
   }
 
   const store = loadStore(memDir);
-  saveSnapshot(store, memDir, { action: 'before_add', dept, rule: ruleText });
+  saveSnapshot(store, memDir, { action: 'before_add', scope, dept, rule: ruleText });
 
   const prefix = DEPT_PREFIX[dept];
   store.counters[prefix] = (store.counters[prefix] || 0) + 1;
-  const id = `${prefix}-${String(store.counters[prefix]).padStart(3, '0')}`;
+  const rawId = `${prefix}-${String(store.counters[prefix]).padStart(3, '0')}`;
+  const id = scope === 'project' ? `P-${rawId}` : rawId;
   const now = new Date().toISOString();
 
   if (opts.supersedes) {
@@ -215,6 +277,7 @@ function addRule(opts, memDir = getMemoryDir()) {
 
   const record = {
     id,
+    tier: scope,
     department: dept,
     alsoAppliesTo: also,
     rule: ruleText,
@@ -232,56 +295,83 @@ function addRule(opts, memDir = getMemoryDir()) {
     timestamp: now,
     action: opts.supersedes ? `ADD (supersedes ${opts.supersedes})` : 'ADD',
     ruleId: id,
-    scope: [dept, ...also].join(','),
+    scope: `${scope}:${[dept, ...also].join(',')}`,
     summary: ruleText,
   });
 
   saveStoreAndRender(store, memDir);
-  return record;
+  return { record, scope, memoryDir: memDir };
 }
 
-function undoRule(target = 'last', memDir = getMemoryDir()) {
-  const store = loadStore(memDir);
+function getLatestSnapshotInfo(memDir) {
+  if (!memDir) return null;
   const histDir = path.join(memDir, 'history');
-  const snapshots = fs.readdirSync(histDir).filter((f) => f.endsWith('.json')).sort();
+  if (!fs.existsSync(histDir)) return null;
+  const snaps = fs.readdirSync(histDir).filter((f) => f.endsWith('.json')).sort();
+  if (snaps.length === 0) return null;
+  const latestPath = path.join(histDir, snaps[snaps.length - 1]);
+  const stat = fs.statSync(latestPath);
+  return { latestPath, mtimeMs: stat.mtimeMs, memDir };
+}
+
+function undoRule(target = 'last', opts = {}) {
+  const cwd = opts.cwd || process.cwd();
+  const explicitScope = opts.scope ? opts.scope.toLowerCase() : null;
 
   if (!target || target.toLowerCase() === 'last') {
-    if (snapshots.length === 0) {
-      throw new Error('No history snapshots available to undo.');
+    let chosen;
+    if (explicitScope === 'global' || explicitScope === 'project') {
+      const { scope, dir } = resolveScopeDir(explicitScope, cwd);
+      const info = getLatestSnapshotInfo(dir);
+      if (!info) throw new Error(`No history snapshots available in ${scope} memory.`);
+      chosen = { ...info, scope };
+    } else {
+      // Auto-pick whichever tier (global vs project) has the most recent snapshot
+      const gInfo = getLatestSnapshotInfo(getMemoryDir());
+      const pDir = getProjectMemoryDir(cwd);
+      const pInfo = pDir && path.resolve(pDir) !== path.resolve(getMemoryDir()) ? getLatestSnapshotInfo(pDir) : null;
+      if (!gInfo && !pInfo) throw new Error('No history snapshots available to undo.');
+      if (gInfo && (!pInfo || gInfo.mtimeMs >= pInfo.mtimeMs)) {
+        chosen = { ...gInfo, scope: 'global' };
+      } else {
+        chosen = { ...pInfo, scope: 'project' };
+      }
     }
-    const latestFile = snapshots[snapshots.length - 1];
-    const latestPath = path.join(histDir, latestFile);
-    const snap = JSON.parse(fs.readFileSync(latestPath, 'utf8'));
+
+    const snap = JSON.parse(fs.readFileSync(chosen.latestPath, 'utf8'));
     const restored = snap.store;
     restored.log = restored.log || [];
     restored.log.push({
       timestamp: new Date().toISOString(),
       action: 'UNDO_LAST',
       ruleId: '-',
-      scope: snap.meta?.dept || 'all',
+      scope: `${chosen.scope}:${snap.meta?.dept || 'all'}`,
       summary: `Reverted action: ${snap.meta?.action || 'unknown'} (${snap.meta?.rule || ''})`,
     });
-    fs.unlinkSync(latestPath);
-    saveStoreAndRender(restored, memDir);
-    return { mode: 'last', revertedMeta: snap.meta };
+    fs.unlinkSync(chosen.latestPath);
+    saveStoreAndRender(restored, chosen.memDir);
+    return { mode: 'last', scope: chosen.scope, revertedMeta: snap.meta };
   }
 
   const ruleId = target.trim().toUpperCase();
+  const inferredScope = explicitScope || (ruleId.startsWith('P-') ? 'project' : 'global');
+  const { scope, dir: memDir } = resolveScopeDir(inferredScope, cwd);
+  const store = loadStore(memDir);
+
   const idx = store.rules.findIndex((r) => r.id === ruleId);
   if (idx === -1) {
-    throw new Error(`Rule ID "${ruleId}" not found.`);
+    throw new Error(`Rule ID "${ruleId}" not found in ${scope} memory (${memDir}).`);
   }
   const existing = store.rules[idx];
   if (existing.status === 'reverted') {
     throw new Error(`Rule ID "${ruleId}" is already reverted.`);
   }
 
-  saveSnapshot(store, memDir, { action: 'before_undo_id', ruleId, rule: existing.rule });
+  saveSnapshot(store, memDir, { action: 'before_undo_id', scope, ruleId, rule: existing.rule });
   const now = new Date().toISOString();
   existing.status = 'reverted';
   existing.revertedAt = now;
 
-  // If this rule had superseded an older rule, restore that older rule!
   if (existing.supersedes) {
     for (const oldId of existing.supersedes.split(',').map((s) => s.trim().toUpperCase())) {
       const older = store.rules.find((r) => r.id === oldId && r.supersededBy === ruleId);
@@ -297,28 +387,116 @@ function undoRule(target = 'last', memDir = getMemoryDir()) {
     timestamp: now,
     action: 'UNDO',
     ruleId,
-    scope: existing.department,
+    scope: `${scope}:${existing.department}`,
     summary: `Reverted rule: ${existing.rule}`,
   });
 
   saveStoreAndRender(store, memDir);
-  return { mode: 'id', rule: existing };
+  return { mode: 'id', scope, rule: existing };
 }
 
-function listRules(opts, memDir = getMemoryDir()) {
-  const store = loadStore(memDir);
+function listRules(opts) {
+  const cwd = opts.cwd || process.cwd();
+  const scopeFilter = (opts.scope || 'all').toLowerCase();
   const dept = opts.dept ? opts.dept.toLowerCase() : null;
   const includeAll = Boolean(opts.all);
-  return store.rules.filter((r) => {
-    if (!includeAll && r.status !== 'active') return false;
-    if (dept) {
-      return r.department === dept || (r.alsoAppliesTo || []).includes(dept);
+  const results = [];
+
+  const collect = (tier, dir) => {
+    const store = loadStoreIfExists(dir);
+    if (!store) return;
+    for (const r of store.rules) {
+      if (!includeAll && r.status !== 'active') continue;
+      if (dept && r.department !== dept && !(r.alsoAppliesTo || []).includes(dept)) continue;
+      results.push({ ...r, tier: r.tier || tier });
     }
-    return true;
-  });
+  };
+
+  if (scopeFilter === 'all' || scopeFilter === 'global') {
+    collect('global', getMemoryDir());
+  }
+  if (scopeFilter === 'all' || scopeFilter === 'project') {
+    const pDir = getProjectMemoryDir(cwd);
+    if (pDir && path.resolve(pDir) !== path.resolve(getMemoryDir())) {
+      collect('project', pDir);
+    }
+  }
+  return results;
 }
 
-function showBudget(memDir = getMemoryDir()) {
+export function listKnowledge(dept = null, cwd = process.cwd()) {
+  const { globalKnowledge, projectKnowledge } = getKnowledgeDirs(cwd);
+  const deptsToScan = dept ? ['global', dept.toLowerCase()] : DEPARTMENTS;
+  const uniqueDepts = [...new Set(deptsToScan)];
+  const items = [];
+
+  const scanRoot = (tier, rootDir) => {
+    if (!rootDir || !fs.existsSync(rootDir)) return;
+    for (const d of uniqueDepts) {
+      const dirPath = path.join(rootDir, d);
+      if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) continue;
+      const files = fs
+        .readdirSync(dirPath)
+        .filter((f) => !f.startsWith('.'))
+        .sort();
+      if (files.length === 0) continue;
+      const indexFile = path.join(dirPath, 'INDEX.md');
+      let indexPreview = null;
+      if (fs.existsSync(indexFile)) {
+        indexPreview = fs.readFileSync(indexFile, 'utf8').slice(0, 1500).trim();
+      }
+      items.push({
+        tier,
+        department: d,
+        dir: dirPath,
+        files: files.map((f) => path.join(dirPath, f)),
+        indexPreview,
+      });
+    }
+  };
+
+  scanRoot('project', projectKnowledge);
+  scanRoot('global', globalKnowledge);
+  return items;
+}
+
+function initKnowledge(opts) {
+  const scope = (opts.scope || 'project').toLowerCase();
+  const cwd = opts.cwd || process.cwd();
+  const { globalKnowledge, projectKnowledge } = getKnowledgeDirs(cwd);
+  const baseDir = scope === 'global' ? globalKnowledge : projectKnowledge;
+  if (!baseDir) throw new Error('Could not resolve knowledge base directory.');
+
+  const targetDepts = opts.dept ? [opts.dept.toLowerCase()] : ['global', 'pm', 'legal', 'ux', 'sales', 'swe'];
+  const created = [];
+  for (const d of targetDepts) {
+    if (!DEPARTMENTS.includes(d)) throw new Error(`Invalid department "${d}".`);
+    const dir = path.join(baseDir, d);
+    fs.mkdirSync(dir, { recursive: true });
+    const indexPath = path.join(dir, 'INDEX.md');
+    if (!fs.existsSync(indexPath)) {
+      fs.writeFileSync(
+        indexPath,
+        [
+          `# ${d.toUpperCase()} Authoritative Knowledge Index (${scope})`,
+          '',
+          '> Add product/company documents (Markdown, PDF, text) to this folder or list live Google Doc / Confluence / Notion links below.',
+          '> Keep this index concise (< 2 KB) so agents load only the exact documents needed for each feature.',
+          '',
+          '| Source (File or Live URL) | Covers | Last Reviewed |',
+          '| :--- | :--- | :--- |',
+          '',
+        ].join('\n'),
+        'utf8'
+      );
+      created.push(indexPath);
+    }
+  }
+  return { scope, knowledgeDir: baseDir, createdIndexes: created };
+}
+
+function showBudget(opts) {
+  const { scope, dir: memDir } = resolveScopeDir(opts.scope || 'global', opts.cwd || process.cwd());
   ensureInitialized(memDir);
   const limit = 24000;
   const report = [];
@@ -333,10 +511,11 @@ function showBudget(memDir = getMemoryDir()) {
       needsCompaction: bytes > 16000,
     });
   }
-  return report;
+  return { scope, memoryDir: memDir, files: report };
 }
 
-function compactMemory(memDir = getMemoryDir()) {
+function compactMemory(opts) {
+  const { scope, dir: memDir } = resolveScopeDir(opts.scope || 'global', opts.cwd || process.cwd());
   const store = loadStore(memDir);
   const inactive = store.rules.filter((r) => r.status !== 'active');
   if (inactive.length > 0) {
@@ -346,7 +525,6 @@ function compactMemory(memDir = getMemoryDir()) {
     store.rules = store.rules.filter((r) => r.status === 'active');
     saveStoreAndRender(store, memDir);
   }
-  // Keep latest 100 undo snapshots
   const histDir = path.join(memDir, 'history');
   const snaps = fs.readdirSync(histDir).filter((f) => f.endsWith('.json')).sort();
   let prunedSnaps = 0;
@@ -356,42 +534,92 @@ function compactMemory(memDir = getMemoryDir()) {
       prunedSnaps++;
     }
   }
-  return { archivedRules: inactive.length, prunedSnapshots: prunedSnaps };
+  return { scope, archivedRules: inactive.length, prunedSnapshots: prunedSnaps };
 }
 
-export function exportContext(dept = null, maxBytes = 12000, memDir = getMemoryDir()) {
-  const store = loadStore(memDir);
-  const active = store.rules.filter((r) => r.status === 'active');
-  const filtered = dept
-    ? active.filter(
-        (r) =>
+export function exportContext(dept = null, maxBytes = 12000, cwd = process.cwd()) {
+  const sections = [];
+  let usedBytes = 0;
+  const appendLine = (line) => {
+    const b = Buffer.byteLength(line + '\n', 'utf8');
+    if (usedBytes + b > maxBytes) return false;
+    sections.push(line);
+    usedBytes += b;
+    return true;
+  };
+
+  const filterRules = (rules) =>
+    rules.filter(
+      (r) =>
+        r.status === 'active' &&
+        (!dept ||
           r.department === 'global' ||
           r.department === dept ||
-          (r.alsoAppliesTo || []).includes(dept)
-      )
-    : active;
+          (r.alsoAppliesTo || []).includes(dept))
+    );
 
-  if (filtered.length === 0) {
-    return '';
-  }
+  // Project-local rules first (higher precedence for product-specific policies)
+  const pDir = getProjectMemoryDir(cwd);
+  const pStore =
+    pDir && path.resolve(pDir) !== path.resolve(getMemoryDir()) ? loadStoreIfExists(pDir) : null;
+  const pRules = pStore ? filterRules(pStore.rules) : [];
 
-  const lines = [
-    `Active Company Org Policies (${filtered.length} rules from ${memDir}):`,
-  ];
-  let totalBytes = Buffer.byteLength(lines[0], 'utf8');
-  for (const r of filtered) {
-    const scopes = [r.department, ...(r.alsoAppliesTo || [])].join(',');
-    const banTag = r.banPattern ? ' [HARD-BAN]' : '';
-    const line = `- [${r.id}] (${scopes})${banTag} ${r.rule}`;
-    const lineBytes = Buffer.byteLength(line + '\n', 'utf8');
-    if (totalBytes + lineBytes > maxBytes) {
-      lines.push(`... (truncated at ${maxBytes}B budget; read full files in ${memDir})`);
-      break;
+  const gStore = loadStoreIfExists(getMemoryDir());
+  const gRules = gStore ? filterRules(gStore.rules) : [];
+
+  if (pRules.length > 0) {
+    appendLine(`Project-Specific Policies (${pRules.length} rules from ${pDir} — overrides global on conflict):`);
+    for (const r of pRules) {
+      const scopes = [r.department, ...(r.alsoAppliesTo || [])].join(',');
+      const banTag = r.banPattern ? ' [HARD-BAN]' : '';
+      if (!appendLine(`- [${r.id}] (${scopes})${banTag} ${r.rule}`)) break;
     }
-    lines.push(line);
-    totalBytes += lineBytes;
+    appendLine('');
   }
-  return lines.join('\n');
+
+  if (gRules.length > 0) {
+    appendLine(`Global Company Policies (${gRules.length} rules from ${getMemoryDir()}):`);
+    for (const r of gRules) {
+      const scopes = [r.department, ...(r.alsoAppliesTo || [])].join(',');
+      const banTag = r.banPattern ? ' [HARD-BAN]' : '';
+      if (!appendLine(`- [${r.id}] (${scopes})${banTag} ${r.rule}`)) break;
+    }
+    appendLine('');
+  }
+
+  // Discovered Department Knowledge Docs (project + global)
+  const knowledge = listKnowledge(dept, cwd);
+  if (knowledge.length > 0) {
+    appendLine('Authoritative Department Knowledge Docs (read relevant files on demand before making decisions):');
+    for (const k of knowledge) {
+      if (!appendLine(`- [${k.tier.toUpperCase()} | ${k.department}] ${k.dir}: ${k.files.map((f) => path.basename(f)).join(', ')}`)) {
+        break;
+      }
+    }
+  }
+
+  return sections.join('\n').trim();
+}
+
+export function getAllHardBans(cwd = process.cwd()) {
+  const bans = [];
+  const loadBans = (dir) => {
+    if (!dir) return;
+    const fp = path.join(dir, 'hard-bans.json');
+    if (!fs.existsSync(fp)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      if (Array.isArray(parsed.bans)) bans.push(...parsed.bans);
+    } catch {
+      // ignore malformed
+    }
+  };
+  const pDir = getProjectMemoryDir(cwd);
+  if (pDir && path.resolve(pDir) !== path.resolve(getMemoryDir())) {
+    loadBans(pDir);
+  }
+  loadBans(getMemoryDir());
+  return bans;
 }
 
 function parseArgs(argv) {
@@ -415,25 +643,31 @@ function parseArgs(argv) {
   return { positional, opts };
 }
 
-// CLI entry point
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { positional, opts } = parseArgs(process.argv.slice(2));
   const cmd = positional[0];
   try {
     switch (cmd) {
       case 'init': {
-        const dir = ensureInitialized();
-        console.log(JSON.stringify({ ok: true, memoryDir: dir }, null, 2));
+        const { scope, dir } = resolveScopeDir(opts.scope || 'global', opts.cwd || process.cwd());
+        ensureInitialized(dir);
+        console.log(JSON.stringify({ ok: true, scope, memoryDir: dir }, null, 2));
+        break;
+      }
+      case 'init-knowledge': {
+        console.log(JSON.stringify({ ok: true, ...initKnowledge(opts) }, null, 2));
         break;
       }
       case 'add': {
-        const rec = addRule(opts);
+        const { record, scope, memoryDir } = addRule(opts);
         console.log(
           JSON.stringify(
             {
               ok: true,
-              rule: rec,
-              confirmation: `Learned [${rec.id}] (${[rec.department, ...rec.alsoAppliesTo].join(', ')}): ${rec.rule} — say "undo ${rec.id}" to revert.`,
+              scope,
+              memoryDir,
+              rule: record,
+              confirmation: `Learned [${record.id}] (${scope} | ${[record.department, ...record.alsoAppliesTo].join(', ')}): ${record.rule} — say "undo ${record.id}" to revert.`,
             },
             null,
             2
@@ -442,7 +676,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         break;
       }
       case 'undo': {
-        const res = undoRule(positional[1] || 'last');
+        const res = undoRule(positional[1] || 'last', opts);
         console.log(JSON.stringify({ ok: true, ...res }, null, 2));
         break;
       }
@@ -456,27 +690,44 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           for (const r of rules) {
             const scopes = [r.department, ...(r.alsoAppliesTo || [])].join(', ');
             const ban = r.banPattern ? ` [HARD BAN: ${r.banPattern}]` : '';
-            console.log(`[${r.id}] (${scopes}) ${r.rule}${ban}`);
+            console.log(`[${r.id}] (${r.tier} | ${scopes}) ${r.rule}${ban}`);
+          }
+        }
+        break;
+      }
+      case 'list-knowledge': {
+        const items = listKnowledge(opts.dept || null, opts.cwd || process.cwd());
+        if (opts.json) {
+          console.log(JSON.stringify({ ok: true, count: items.length, knowledge: items }, null, 2));
+        } else if (items.length === 0) {
+          console.log('No department knowledge folders found.');
+        } else {
+          for (const k of items) {
+            console.log(`[${k.tier} | ${k.department}] ${k.dir}: ${k.files.map((f) => path.basename(f)).join(', ')}`);
           }
         }
         break;
       }
       case 'budget': {
-        console.log(JSON.stringify({ ok: true, memoryDir: getMemoryDir(), files: showBudget() }, null, 2));
+        console.log(JSON.stringify({ ok: true, ...showBudget(opts) }, null, 2));
         break;
       }
       case 'compact': {
-        console.log(JSON.stringify({ ok: true, ...compactMemory() }, null, 2));
+        console.log(JSON.stringify({ ok: true, ...compactMemory(opts) }, null, 2));
         break;
       }
       case 'export-context': {
-        const text = exportContext(opts.dept || null, Number(opts['max-bytes'] || 12000));
+        const text = exportContext(
+          opts.dept || null,
+          Number(opts['max-bytes'] || 12000),
+          opts.cwd || process.cwd()
+        );
         console.log(text);
         break;
       }
       default: {
         console.error(
-          'Usage: node memory.mjs <init|add|undo|list|budget|compact|export-context> [options]'
+          'Usage: node memory.mjs <init|init-knowledge|add|undo|list|list-knowledge|budget|compact|export-context> [options]'
         );
         process.exit(1);
       }

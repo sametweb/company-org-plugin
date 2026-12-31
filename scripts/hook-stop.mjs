@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 /**
- * Stop Hook
- * - If PreInvocation flagged a VP directive in this turn and store.json has NOT been updated,
- *   asks the agent ONCE (respecting continuationActive) to double-check whether a durable
- *   VP rule should be persisted before ending the turn.
+ * Stop Hook (v1.1.0)
+ * - Checks BOTH global and project-local store.json mtimes to verify whether a
+ *   detected VP directive was persisted before ending the turn.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { getMemoryDir } from './memory.mjs';
+import { getMemoryDir, getProjectMemoryDir } from './memory.mjs';
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -18,7 +17,6 @@ process.stdin.on('data', (chunk) => {
 process.stdin.on('end', () => {
   try {
     const event = raw ? JSON.parse(raw) : {};
-    // Only check normal completions and never loop when already continuing
     if (event.continuationActive || event.terminationReason !== 'NO_TOOL_CALL') {
       console.log(JSON.stringify({}));
       return;
@@ -42,15 +40,28 @@ process.stdin.on('end', () => {
       return;
     }
 
-    const storeFile = path.join(getMemoryDir(), 'store.json');
-    const currentMtime = fs.existsSync(storeFile) ? fs.statSync(storeFile).mtimeMs : 0;
+    const workspaceCwd =
+      convState.workspaceCwd ||
+      event.cwd ||
+      (Array.isArray(event.workspacePaths) ? event.workspacePaths[0] : process.cwd());
+
+    const getMtime = (dir) => {
+      if (!dir) return 0;
+      const fp = path.join(dir, 'store.json');
+      return fs.existsSync(fp) ? fs.statSync(fp).mtimeMs : 0;
+    };
+
+    const gMtime = getMtime(getMemoryDir());
+    const pMtime = getMtime(getProjectMemoryDir(workspaceCwd));
 
     // Clear flag so we never prompt twice for the same turn
     convState.pendingDirective = false;
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2), 'utf8');
 
-    if (currentMtime > (convState.memoryMtimeBefore || 0)) {
-      // Memory was already updated this turn
+    if (
+      gMtime > (convState.globalMtimeBefore || 0) ||
+      pMtime > (convState.projectMtimeBefore || 0)
+    ) {
       console.log(JSON.stringify({}));
       return;
     }
@@ -60,7 +71,7 @@ process.stdin.on('end', () => {
     console.log(
       JSON.stringify({
         decision: 'continue',
-        reason: `Before concluding: a potential VP policy/correction was detected earlier in this turn, and institutional memory (${getMemoryDir()}) was not updated. If it represents a durable preference or constraint, persist it now with \`node "${cliPath}" add ...\` and confirm with the Rule ID; otherwise confirm briefly why it was one-off and finish.`,
+        reason: `Before concluding: a potential VP policy/correction was detected earlier in this turn, and neither global nor project institutional memory was updated. If it represents a durable preference or constraint, persist it now with \`node "${cliPath}" add --scope <global|project> --cwd "${workspaceCwd}" ...\` and confirm with the Rule ID; otherwise confirm briefly why it was one-off and finish.`,
       })
     );
   } catch {

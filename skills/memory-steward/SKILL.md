@@ -1,61 +1,64 @@
 ---
 name: memory-steward
 description: >-
-  Manages cross-project institutional memory for all org agents (global,
-  director, pm, legal, ux, sales, swe). Use automatically whenever the VP gives
-  a durable directive, correction, refusal, or preference, or when the VP asks
-  to list, compact, or undo learned rules.
+  Manages two-tier institutional memory (global + project-local) and department
+  knowledge discovery for all org agents. Use automatically whenever the VP
+  gives a durable directive, correction, refusal, or preference, or asks to
+  list, compact, or undo learned rules.
 ---
 
-# Memory Steward — Auto-Learning & Easy Undo
+# Memory Steward — Two-Tier Auto-Learning & Easy Undo
 
-Persistent memory lives outside the read-only plugin folder at:
-`~/.gemini/config/company-org-memory/` (or `$COMPANY_ORG_MEMORY_DIR`).
+Memory is separated into **two isolated tiers** outside the read-only plugin folder:
+1. **Project-Local Tier (`--scope project`)**: `<repo-root>/.agents/company-org-memory/`
+   - Rule IDs: `P-G-001`, `P-LG-001`, `P-UX-001`, `P-SW-001`, etc.
+   - Best for product-specific legal, UX, architecture, or GTM rules shared with the team via Git (zero leakage into unrelated projects).
+   - Overrides Global rules when both apply.
+2. **Global Tier (`--scope global`)**: `~/.gemini/config/company-org-memory/` (or `$COMPANY_ORG_MEMORY_DIR`)
+   - Rule IDs: `G-001`, `LG-001`, `UX-001`, `SW-001`, etc.
+   - Best for personal preferences or company-wide defaults across all repositories.
 
-The CLI tool is located at:
-`~/.gemini/config/plugins/company-org/scripts/memory.mjs`
+CLI path: `~/.gemini/config/plugins/company-org/scripts/memory.mjs`
 
 ## 1. When to Automatically Persist a Rule
-Persist **immediately** (without waiting for the VP to ask) when the VP expresses a durable constraint, preference, refusal, or correction, such as:
-- *"Never use X..."* / *"Don't ever do Y..."*
-- *"Always include Z..."* / *"From now on..."*
-- *"We don't make medical claims in marketing"*
-- *"Stop asking me about minor copy details"*
-
-Do **NOT** persist purely one-off task commands (e.g., *"Rename this variable to `foo`"*).
+Persist **immediately** when the VP expresses a durable constraint, preference, refusal, or correction (*"Never do X"*, *"Don't use Y"*, *"Always include Z"*, *"From now on..."*).
+- Choose `--scope project` when the rule is clearly specific to the current product/repo (or when the VP says *"in this repo/project"*).
+- Choose `--scope global` when the rule applies across all projects (e.g., *"Never push to GitHub without consent"*).
+- Do **NOT** persist one-off task instructions (*"Rename this variable to `foo`"*).
 
 ## 2. Persist Procedure (Update-Not-Duplicate)
-1. Check existing rules first so you don't create duplicates or contradictions:
+1. Check existing rules first:
    ```bash
-   node ~/.gemini/config/plugins/company-org/scripts/memory.mjs list --json
+   node ~/.gemini/config/plugins/company-org/scripts/memory.mjs list --cwd "$PWD" --json
    ```
-2. Classify the primary `--dept` (`global`, `director`, `pm`, `legal`, `ux`, `sales`, `swe`) and any secondary departments via `--also dept1,dept2`.
-3. If the new directive overrides an existing rule, pass `--supersedes <OLD_ID>`.
-4. If the directive is a strict **hard ban** that can be checked mechanically on shell commands, file paths, or written content (e.g., banning a package, command, or forbidden marketing phrase), also pass `--ban-pattern "<regex>" --ban-scope "<command|file_content|file_path|all>"`.
-5. Run:
+2. Persist with `--scope <global|project>`, `--cwd "$PWD"`, primary `--dept`, optional `--also`, `--supersedes <OLD_ID>`, and optional deterministic `--ban-pattern`:
    ```bash
    node ~/.gemini/config/plugins/company-org/scripts/memory.mjs add \
-     --dept <dept> \
+     --scope <global|project> \
+     --cwd "$PWD" \
+     --dept <global|director|pm|legal|ux|sales|swe> \
      [--also <dept2,dept3>] \
      --rule "<clear, concise imperative rule>" \
      --rationale "<brief why>" \
      [--supersedes <OLD_ID>] \
      [--ban-pattern "<regex>" --ban-scope "<command|file_content|file_path|all>"]
    ```
-6. Always output a **1-line confirmation** to the VP:
-   > Learned `[ID]` (`scope`): `<rule>` — say `undo ID` or `undo last rule` to revert.
+3. Always output a **1-line confirmation** to the VP:
+   > Learned `[ID]` (`scope | depts`): `<rule>` — say `undo ID` or `undo last rule` to revert.
 
 ## 3. Easy Undo Procedure
 Whenever the VP says `undo <RULE_ID>`, `undo last rule`, `forget <RULE_ID>`, or `revert that policy`:
 ```bash
-node ~/.gemini/config/plugins/company-org/scripts/memory.mjs undo <RULE_ID|last>
+node ~/.gemini/config/plugins/company-org/scripts/memory.mjs undo <RULE_ID|last> --cwd "$PWD"
 ```
-Confirm in 1 line what was reverted (and note that any superseded older rule or hard ban was automatically restored/removed).
+- `P-*` IDs automatically target project-local memory; non-prefixed IDs target global memory; `last` automatically reverts whichever tier was changed most recently.
+- Confirm in 1 line what was reverted (including any restored superseded rule or lifted hard ban).
 
-## 4. Inspect & Budget Hygiene
-- List active policies:
-  `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs list`
-- Check file sizes against Antigravity's 24 KB rule cap:
-  `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs budget`
-- If any department file exceeds 16 KB, merge redundant entries (using `--supersedes`) and run:
-  `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs compact`
+## 4. Knowledge & Budget Hygiene
+- List active policies across both tiers:
+  `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs list --cwd "$PWD"`
+- List discovered department knowledge folders (`.agents/knowledge/<dept>/` + global):
+  `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs list-knowledge --cwd "$PWD"`
+- Check file sizes against Antigravity's 24 KB rule cap & compact if needed:
+  `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs budget --scope <global|project> --cwd "$PWD"`
+  `node ~/.gemini/config/plugins/company-org/scripts/memory.mjs compact --scope <global|project> --cwd "$PWD"`

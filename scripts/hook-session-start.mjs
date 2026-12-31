@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * SessionStart Hook
- * - Ensures ~/.gemini/config/company-org-memory/ is initialized.
- * - Injects active institutional policies into every new conversation automatically.
+ * SessionStart Hook (v1.1.0)
+ * - Ensures global ~/.gemini/config/company-org-memory/ is initialized.
+ * - Injects merged Project-Local + Global policies AND discovered Department
+ *   Knowledge Docs into every new conversation automatically.
  */
 
 import { ensureInitialized, exportContext, getMemoryDir } from './memory.mjs';
@@ -14,16 +15,18 @@ process.stdin.on('data', (chunk) => {
 });
 process.stdin.on('end', () => {
   try {
-    const memDir = ensureInitialized();
-    const policies = exportContext(null, 10000, memDir);
+    const event = raw ? JSON.parse(raw) : {};
+    ensureInitialized();
+    const workspaceCwd = event.cwd || (Array.isArray(event.workspacePaths) ? event.workspacePaths[0] : process.cwd());
+    const policies = exportContext(null, 10000, workspaceCwd);
     if (!policies) {
       console.log(JSON.stringify({}));
       return;
     }
     const msg = [
-      `[Company Org Institutional Memory Loaded — ${getMemoryDir()}]`,
+      `[Company Org Institutional Memory & Knowledge Loaded — Global: ${getMemoryDir()} | Workspace: ${workspaceCwd}]`,
       policies,
-      'Remember: All departments must obey these learned VP policies. To revert any rule when asked, run scripts/memory.mjs undo <ID|last>.',
+      'Remember: All departments must obey these learned policies and consult listed Knowledge Docs on demand. To revert any rule when asked, run scripts/memory.mjs undo <ID|last>.',
     ].join('\n\n');
 
     console.log(
