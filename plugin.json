@@ -1,0 +1,31 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "company-org",
+  "displayName": "Company Org Hierarchy",
+  "version": "1.0.0",
+  "description": "VP-to-Director hierarchical engineering org (PM, Legal, UX, Sales, SWE) with pre-build VP sign-off gates and auto-learning institutional memory.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Switch to the Director agent and plan a new feature end-to-end",
+    "Show all active learned company policies across departments",
+    "Undo the last learned rule from institutional memory"
+  ],
+  "author": {
+    "name": "sametweb",
+    "url": "https://github.com/sametweb"
+  },
+  "homepage": "https://github.com/sametweb/company-org-plugin",
+  "repository": "https://github.com/sametweb/company-org-plugin",
+  "license": "MIT",
+  "keywords": [
+    "multi-agent",
+    "org-hierarchy",
+    "director",
+    "pm",
+    "ux",
+    "legal",
+    "sales",
+    "swe",
+    "auto-learning"
+  ]
+}
