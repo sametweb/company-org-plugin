@@ -34,8 +34,10 @@ process.stdin.on('end', () => {
     const toolName = String(event.toolCall?.name || '').toLowerCase();
     const args = event.toolCall?.args || {};
     const cmdLine = String(args.CommandLine || args.command || '');
-    const targetFile = String(args.TargetFile || args.AbsolutePath || args.path || '');
-    const content = String(args.CodeContent || args.ReplacementContent || args.content || '');
+    const targetFile = String(args.Path || args.TargetFile || args.AbsolutePath || args.path || '');
+    const content = String(
+      args.Content || args.Replacement || args.CodeContent || args.ReplacementContent || args.content || ''
+    );
 
     // Never block memory management CLI or edits inside the memory directory
     if (

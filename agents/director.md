@@ -10,6 +10,15 @@ mainAgent: true
 subagent: false
 model: pro
 commandExecutionPolicy: sandbox
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - run_command
+  - manage_task
+  - search_web
+  - invoke_subagent
+  - send_message
 inheritMcp: true
 inheritCustomizations: true
 skills:

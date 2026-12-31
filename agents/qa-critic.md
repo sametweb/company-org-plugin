@@ -9,6 +9,11 @@ mainAgent: false
 subagent: true
 model: pro
 commandExecutionPolicy: sandbox
+tools:
+  - read_file
+  - run_command
+  - manage_task
+  - send_message
 inheritMcp: true
 inheritCustomizations: true
 ---

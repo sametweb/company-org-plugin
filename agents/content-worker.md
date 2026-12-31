@@ -8,6 +8,12 @@ mainAgent: false
 subagent: true
 model: flash
 commandExecutionPolicy: sandbox
+tools:
+  - read_file
+  - write_file
+  - edit_file
+  - search_web
+  - send_message
 inheritMcp: true
 inheritCustomizations: true
 ---

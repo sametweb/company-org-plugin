@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "company-org",
   "displayName": "Company Org Hierarchy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "VP-to-Director hierarchical engineering org (PM, Legal, UX, Sales, SWE) with pre-build VP sign-off gates and auto-learning institutional memory.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
