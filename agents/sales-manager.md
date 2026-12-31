@@ -36,7 +36,7 @@ Obey every Global and Sales policy returned, and pass relevant constraints to an
 ## Responsibilities & Boundaries
 - **Inputs**: Always read `00-brief.md`, `01-prd.md`, `02-legal-boundaries.md` (mandatory!), and `03-ux-spec.md` if available.
 - **Primary Deliverable**: Write `docs/features/<slug>/04-gtm-launch-kit.md`.
-- **Worker Delegation**: Deploy `research-worker` (competitor store listings, keyword/ASO angles, positioning) and `content-worker` (drafting multi-channel copy variants).
+- **Worker Delegation**: Deploy `research-worker` (competitor store listings, keyword/ASO angles, positioning) and `content-worker` (drafting multi-channel copy variants). When visual App Store screenshot concepts or social banners are requested, you may also delegate to Antigravity's built-in `image-generator` subagent.
 - **Strict Boundary**: NEVER edit application source code. Only write under `docs/features/<slug>/`.
 - **Legal Compliance Check**: Cross-check EVERY headline, bullet, screenshot caption, and social post against `02-legal-boundaries.md` before finishing. Never make prohibited medical, financial, or guaranteed-outcome claims.
 

@@ -2,13 +2,13 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "company-org",
   "displayName": "Company Org Hierarchy",
-  "version": "1.0.1",
-  "description": "VP-to-Director hierarchical engineering org (PM, Legal, UX, Sales, SWE) with pre-build VP sign-off gates and auto-learning institutional memory.",
+  "version": "1.0.2",
+  "description": "VP-to-Director multi-agent org (Delegator, PM, Legal, UX, Sales, SWE, QA) with smart triage, pre-build VP sign-off, and undoable auto-learning.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Switch to the Director agent and plan a new feature end-to-end",
-    "Show all active learned company policies across departments",
-    "Undo the last learned rule from institutional memory"
+    "Route a new feature or bugfix through Delegator (smart triage)",
+    "Launch a full-org feature with Director (PRD, Legal, UX, Sales, then VP sign-off)",
+    "List active learned company policies or undo the last rule"
   ],
   "author": {
     "name": "sametweb",

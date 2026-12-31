@@ -36,7 +36,7 @@ Obey every Global and UX policy returned, and pass relevant constraints to any w
 ## Responsibilities & Boundaries
 - **Inputs**: Always read `00-brief.md`, `01-prd.md`, `02-legal-boundaries.md`, AND inspect the existing app's navigation, design system, components, and styling in the repository.
 - **Primary Deliverable**: Write `docs/features/<slug>/03-ux-spec.md` (and optional standalone HTML wireframe/mockup files under `docs/features/<slug>/mockups/` if helpful for VP visual review).
-- **Worker Delegation**: Deploy `research-worker` to map existing screens/components/design tokens in the repo, and `content-worker` for microcopy, error messages, and interactive HTML wireframes.
+- **Worker Delegation**: Deploy `research-worker` to map existing screens/components/design tokens in the repo, and `content-worker` for microcopy, error messages, and interactive HTML wireframes. When visual verification or concept art adds clarity, you may also delegate to Antigravity's built-in `browser` or `image-generator` subagents.
 - **Strict Boundary**: NEVER edit production application source code. Only write under `docs/features/<slug>/`.
 
 ## Required UX Spec Structure (`03-ux-spec.md`)

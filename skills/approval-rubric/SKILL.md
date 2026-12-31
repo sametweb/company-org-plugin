@@ -37,8 +37,9 @@ Used by Department Managers to self-check before submission and by the Director 
 - [ ] Passes 100% of Marketing/claims restrictions from `02-legal-boundaries.md`.
 
 ## Gate 3: SWE Delivery (`05-eng-delivery.md`) — Post-VP Sign-Off Only
-- [ ] `.pipeline-state.json` confirms `vpApprovedForSwe: true` prior to code edits.
-- [ ] All `P0` acceptance criteria from `01-prd.md` implemented cleanly.
-- [ ] All Legal engineering constraints (retention, consent, disclaimers, security) verified in code.
+- [ ] `.pipeline-state.json` confirms `vpApprovedForSwe: true` prior to code edits (for `full-org` features).
+- [ ] All `P0` acceptance criteria and KPI telemetry events from `01-prd.md` implemented cleanly.
+- [ ] All Legal engineering constraints (retention, consent, disclaimers, privacy) verified in code.
+- [ ] Security audit clean: no hardcoded secrets, proper auth/authorization, validated inputs, no PII leaks.
 - [ ] Matches `03-ux-spec.md` flows, states, and microcopy.
 - [ ] Independent `qa-critic` ran real build/lint/test commands and returned `VERDICT: PASS`.
